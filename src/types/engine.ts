@@ -33,7 +33,16 @@ export interface Geometry {
 /** Returned by window.gisLiveSnapshot() (public/engine/google-earth-area.js). */
 export interface LiveSnapshot {
   mode: string;
-  features: { index: number; name: string; type?: string; areaSqM: number; edited: boolean }[];
+  features: {
+    index: number;
+    name: string;
+    type?: string;
+    areaSqM: number;
+    edited: boolean;
+    featureId: string;
+    /** KML ExtendedData fields (Data / SimpleData) and Description. */
+    attributes: Record<string, string>;
+  }[];
   selectedIndex: number;
   selected: { name: string; geometry: Geometry; areaSqM: number; lengthM: number } | null;
   drawing: { mode: string; coordinates: [number, number][]; areaSqM: number; lengthM: number } | null;

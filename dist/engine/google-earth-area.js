@@ -148,6 +148,8 @@
           type: p.geometry && p.geometry.type,
           areaSqM: geometryAreaSqM(p.geometry),
           edited: editedFeatureObjects.has(p),
+          featureId: p.id || "",
+          attributes: p.attributes || {},
         };
       }),
       selectedIndex: selectedIndex,
