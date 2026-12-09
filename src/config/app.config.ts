@@ -10,7 +10,7 @@ export const APP = {
 
 /** Backend API base URL. Set VITE_API_BASE_URL in .env to override. */
 export const API_BASE_URL: string = (
-  import.meta.env.VITE_API_BASE_URL || "http://localhost:8085"
+  import.meta.env.VITE_API_BASE_URL || "https://gis-edit-backend-git-13977221722.asia-south2.run.app"
 ).replace(/\/+$/, "");
 
 /** Google Maps key. Put your own in a .env file as VITE_GOOGLE_MAPS_KEY to override. */
