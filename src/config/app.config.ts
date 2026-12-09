@@ -8,6 +8,11 @@ export const APP = {
   version: "2.0.0",
 } as const;
 
+/** Backend API base URL. Set VITE_API_BASE_URL in .env to override. */
+export const API_BASE_URL: string = (
+  import.meta.env.VITE_API_BASE_URL || "http://localhost:8085"
+).replace(/\/+$/, "");
+
 /** Google Maps key. Put your own in a .env file as VITE_GOOGLE_MAPS_KEY to override. */
 export const GOOGLE_MAPS_KEY: string =
   import.meta.env.VITE_GOOGLE_MAPS_KEY || "AIzaSyDYMH6FgbM5lphawDk1vc_DNipWXX_ITOU";

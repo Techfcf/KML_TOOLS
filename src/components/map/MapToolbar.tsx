@@ -23,14 +23,33 @@ const ToolButton = memo(function ToolButton({ tool }: { tool: ToolDef }) {
   );
 });
 
+interface MapToolbarProps {
+  onSave: () => void;
+  onOpenBucket: () => void;
+  hasData: boolean;
+}
+
 /** Ribbon-style toolbar above the map, grouped by task. */
-export const MapToolbar = memo(function MapToolbar({ onSave, hasData }: { onSave: () => void; hasData: boolean }) {
+export const MapToolbar = memo(function MapToolbar({ onSave, onOpenBucket, hasData }: MapToolbarProps) {
   return (
     <div id="toolbar" className="map-toolbar" role="toolbar" aria-label="GIS tools">
       {TOOL_GROUPS.map((group) => (
         <div className="tool-group" key={group.title}>
           <div className="tool-group-buttons">
-            {group.title === "File" && <UploadButton hasData={hasData} />}
+            {group.title === "File" && (
+              <>
+                <UploadButton hasData={hasData} />
+                <button
+                  type="button"
+                  className="tool"
+                  title="Open or manage KML files in your project's GCS bucket folder"
+                  onClick={onOpenBucket}
+                >
+                  <span className="tool-icon" aria-hidden>☁️</span>
+                  <span className="tool-label">Bucket KMLs</span>
+                </button>
+              </>
+            )}
             {group.tools.map((tool) => <ToolButton key={tool.id} tool={tool} />)}
           </div>
           <span className="tool-group-title">{group.title}</span>
@@ -38,12 +57,12 @@ export const MapToolbar = memo(function MapToolbar({ onSave, hasData }: { onSave
       ))}
       <div className="tool-group save-group">
         <div className="tool-group-buttons">
-          <EngineButton id="saveTool" className="tool save" startsDisabled title="Download the edited KML" onClick={onSave}>
+          <EngineButton id="saveTool" className="tool save" startsDisabled title="Save edited KML to project bucket or download locally" onClick={onSave}>
             <span className="tool-icon" aria-hidden>💾</span>
             <span className="tool-label">Save KML</span>
           </EngineButton>
         </div>
-        <span className="tool-group-title">Step 4</span>
+        <span className="tool-group-title">Step 3</span>
       </div>
     </div>
   );

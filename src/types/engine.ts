@@ -1,3 +1,5 @@
+export type ApprovalStatus = "pending" | "approved" | "not_approved";
+
 /**
  * Every global function of public/engine/legacy-engine.js that the React UI calls.
  * Add a name here before calling a new engine function from React.
@@ -39,6 +41,7 @@ export interface LiveSnapshot {
     type?: string;
     areaSqM: number;
     edited: boolean;
+    visible?: boolean;
     featureId: string;
     /** KML ExtendedData fields (Data / SimpleData) and Description. */
     attributes: Record<string, string>;

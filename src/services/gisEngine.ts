@@ -1,4 +1,4 @@
-import type { EngineCommand, EngineState } from "../types/engine";
+import type { ApprovalStatus, EngineCommand, EngineState } from "../types/engine";
 
 type EngineFn = (...args: unknown[]) => unknown;
 
@@ -13,6 +13,50 @@ export function runEngine(command: EngineCommand, ...args: unknown[]): void {
     return;
   }
   fn(...args);
+}
+
+export function loadKmlText(kmlText: string, fileName: string, mode: "replace" | "add" = "replace"): void {
+  const fn = (window as unknown as {
+    gisLoadKMLText?: (text: string, name: string, mode: string) => void;
+  }).gisLoadKMLText;
+  if (typeof fn !== "function") {
+    throw new Error("GIS engine is not ready yet.");
+  }
+  fn(kmlText, fileName, mode);
+}
+
+export function exportKmlString(onlyIndex?: number): { kml: string; exportedCount: number } {
+  const fn = (window as unknown as {
+    gisExportKMLString?: (idx?: number) => { kml: string; exportedCount: number };
+  }).gisExportKMLString;
+  if (typeof fn !== "function") {
+    throw new Error("GIS engine is not ready yet.");
+  }
+  return fn(onlyIndex);
+}
+
+export function setParcelApprovalStatus(index: number, status: ApprovalStatus): boolean {
+  const fn = (window as unknown as {
+    gisSetParcelApprovalStatus?: (idx: number, s: ApprovalStatus) => boolean;
+  }).gisSetParcelApprovalStatus;
+  if (typeof fn !== "function") return false;
+  return fn(index, status);
+}
+
+export function setParcelVisible(index: number, visible: boolean, selectToo = false): boolean {
+  const fn = (window as unknown as {
+    gisSetParcelVisible?: (idx: number, v: boolean, s?: boolean) => boolean;
+  }).gisSetParcelVisible;
+  if (typeof fn !== "function") return false;
+  return fn(index, visible, selectToo);
+}
+
+export function setParcelsVisible(indices: number[], visible: boolean): boolean {
+  const fn = (window as unknown as {
+    gisSetParcelsVisible?: (idxs: number[], v: boolean) => boolean;
+  }).gisSetParcelsVisible;
+  if (typeof fn !== "function") return false;
+  return fn(indices, visible);
 }
 
 const byId = (id: string) => document.getElementById(id);

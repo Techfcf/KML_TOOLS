@@ -1,11 +1,28 @@
 import { APP } from "../../config/app.config";
+import type { AuthUser, ProjectInfo } from "../../types/auth";
 
 interface Props {
   onHelp: () => void;
+  onHistory: () => void;
+  historyCount: number;
+  user: AuthUser;
+  projects: ProjectInfo[];
+  selectedProjectCode: string;
+  onSelectProject: (code: string) => void;
+  onLogout: () => void;
 }
 
-/** Two-tier portal header: thin department strip + main title bar. */
-export function Header({ onHelp }: Props) {
+/** Two-tier portal header: thin department strip + main title bar with project & user session. */
+export function Header({
+  onHelp,
+  onHistory,
+  historyCount,
+  user,
+  projects,
+  selectedProjectCode,
+  onSelectProject,
+  onLogout,
+}: Props) {
   return (
     <header className="site-header">
       <div className="utility-bar">
@@ -29,10 +46,46 @@ export function Header({ onHelp }: Props) {
             <p>{APP.tagline}</p>
           </div>
         </div>
-        <nav className="main-nav">
-          <a className="active" href="#editor">Editor</a>
-          <button type="button" onClick={onHelp}>How to use</button>
-        </nav>
+
+        <div className="header-session">
+          <div className="project-picker">
+            <label htmlFor="activeProjectSelect">Project:</label>
+            {projects.length === 0 ? (
+              <span className="project-badge none">No project assigned</span>
+            ) : projects.length === 1 ? (
+              <span className="project-badge" title={`Bucket folder: kml_data/${projects[0].project_code}/`}>
+                {projects[0].project_code} — {projects[0].project_name}
+              </span>
+            ) : (
+              <select
+                id="activeProjectSelect"
+                className="project-select"
+                value={selectedProjectCode}
+                onChange={(e) => onSelectProject(e.target.value)}
+                title="Switch active project bucket folder"
+              >
+                {projects.map((p) => (
+                  <option key={p.project_code} value={p.project_code}>
+                    {p.project_code} — {p.project_name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+
+          <div className="user-chip" title={`Role: ${user.role} | Permission: ${user.permission}`}>
+            <span className="user-email">{user.email}</span>
+            <span className="user-role">{user.role}</span>
+          </div>
+
+          <nav className="main-nav">
+            <button type="button" className="btn-history-nav" onClick={onHistory} title="View your edit history">
+              📜 History{historyCount > 0 ? ` (${historyCount})` : ""}
+            </button>
+            <button type="button" onClick={onHelp}>How to use</button>
+            <button type="button" className="btn-logout" onClick={onLogout}>Logout</button>
+          </nav>
+        </div>
       </div>
     </header>
   );

@@ -1,9 +1,28 @@
 import { FARMER_NAME_FIELDS, PARCEL_ID_FIELDS } from "../config/parcelFields";
+import type { ApprovalStatus } from "../types/engine";
 
 export interface ParcelInfo {
   parcelId: string;
   farmerName: string;
 }
+
+export function getApprovalStatus(attributes: Record<string, string> | undefined): ApprovalStatus {
+  if (!attributes) return "pending";
+  const entry = Object.entries(attributes).find(([k]) => {
+    const norm = k.toLowerCase().replace(/[\s_-]+/g, "");
+    return norm === "status" || norm === "approvalstatus";
+  });
+  const raw = String(entry?.[1] || "").trim().toLowerCase();
+  if (raw === "approved") return "approved";
+  if (raw === "not approved" || raw === "not_approved" || raw === "notapproved") return "not_approved";
+  return "pending";
+}
+
+export const APPROVAL_LABELS: Record<ApprovalStatus, string> = {
+  pending: "Pending",
+  approved: "Approved",
+  not_approved: "Not Approved",
+};
 
 const norm = (key: string) => key.toLowerCase().replace(/[\s_\-.:/()]+/g, "");
 
