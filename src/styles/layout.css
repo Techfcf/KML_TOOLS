@@ -909,6 +909,7 @@
   color: #ffffff;
 }
 .ge-date-meta {
+  flex: 1;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -921,6 +922,33 @@
 .ge-date-meta small {
   font-size: 11px;
   color: #a9bee3;
+}
+.ge-zoom-pill {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+.ge-zoom-pill b {
+  font-size: 11.5px;
+  color: #ffffff;
+}
+.ge-zoom-pill small {
+  font-size: 10px;
+  color: #a8c0ea;
+}
+.ge-zoom-pill.scaled {
+  background: rgba(242, 169, 0, 0.16);
+  border-color: rgba(242, 169, 0, 0.45);
+}
+.ge-zoom-pill.scaled small {
+  color: #ffd56b;
 }
 
 .ge-ruler-wrap {

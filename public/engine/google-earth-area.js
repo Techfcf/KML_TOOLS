@@ -130,11 +130,27 @@
     return vertex;
   };
 
+  var observedNativeZoom = null;
+  var waybackEmitTimer = null;
+
+  function scheduleWaybackEmit() {
+    if (waybackEmitTimer) clearTimeout(waybackEmitTimer);
+    waybackEmitTimer = setTimeout(function () {
+      waybackEmitTimer = null;
+      if (typeof emitWaybackState === "function") emitWaybackState();
+    }, 60);
+  }
+
   var originalInitMap = initMap;
   initMap = function () {
     var res = originalInitMap.apply(this, arguments);
     if (map && typeof map.addListener === "function") {
-      map.addListener("zoom_changed", refreshVertexCircleRadii);
+      map.addListener("zoom_changed", function () {
+        refreshVertexCircleRadii();
+        observedNativeZoom = null;
+        scheduleWaybackEmit();
+      });
+      if (typeof emitWaybackState === "function") emitWaybackState();
     }
     return res;
   };
@@ -620,6 +636,187 @@
     return res;
   };
 
+  /* --- Overzoom-capable Esri Wayback MapType (prevents 404 disappearing at high/low zooms) --- */
+  var MAX_WAYBACK_PROBE_ZOOM = 19;
+  var WAYBACK_TILE_CACHE_LIMIT = 180;
+  var WAYBACK_FAILED_LIMIT = 2500;
+
+  if (typeof createWaybackMapType === "function") {
+    createWaybackMapType = function (layer) {
+      var template = getWaybackResourceTemplate(layer)
+        .replace("{TileMatrixSet}", "GoogleMapsCompatible")
+        .replace("{tileMatrixSet}", "GoogleMapsCompatible")
+        .replace("{level}", "{z}")
+        .replace("{row}", "{y}")
+        .replace("{col}", "{x}")
+        .replace("{TileMatrix}", "{z}")
+        .replace("{TileRow}", "{y}")
+        .replace("{TileCol}", "{x}");
+
+      var loadedImages = new Map();
+      var pendingLoads = new Map();
+      var failedKeys = new Set();
+      observedNativeZoom = null;
+
+      function rememberImage(key, img) {
+        if (loadedImages.has(key)) loadedImages.delete(key);
+        loadedImages.set(key, img);
+        while (loadedImages.size > WAYBACK_TILE_CACHE_LIMIT) {
+          var oldest = loadedImages.keys().next().value;
+          loadedImages.delete(oldest);
+        }
+      }
+
+      function rememberFailure(key) {
+        if (failedKeys.size >= WAYBACK_FAILED_LIMIT) failedKeys.clear();
+        failedKeys.add(key);
+      }
+
+      function tileUrl(z, px, py) {
+        return template
+          .replaceAll("{z}", String(z))
+          .replaceAll("{x}", String(px))
+          .replaceAll("{y}", String(py));
+      }
+
+      function loadImage(z, px, py) {
+        var key = z + "/" + px + "/" + py;
+        if (loadedImages.has(key)) return Promise.resolve(loadedImages.get(key));
+        if (failedKeys.has(key)) return Promise.resolve(null);
+        if (pendingLoads.has(key)) return pendingLoads.get(key);
+
+        var promise = new Promise(function (resolve) {
+          var img = new Image();
+          img.decoding = "async";
+          img.onload = function () {
+            pendingLoads.delete(key);
+            if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+              rememberImage(key, img);
+              resolve(img);
+            } else {
+              rememberFailure(key);
+              resolve(null);
+            }
+          };
+          img.onerror = function () {
+            pendingLoads.delete(key);
+            rememberFailure(key);
+            resolve(null);
+          };
+          img.src = tileUrl(z, px, py);
+        });
+        pendingLoads.set(key, promise);
+        return promise;
+      }
+
+      function drawSubTile(ctx, img, targetZoom, srcZoom, x, y, px, py) {
+        var dz = targetZoom - srcZoom;
+        var factor = Math.pow(2, dz);
+        var subSize = 256 / factor;
+        var sx = (x - px * factor) * subSize;
+        var sy = (y - py * factor) * subSize;
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "high";
+        ctx.clearRect(0, 0, 256, 256);
+        ctx.drawImage(img, sx, sy, subSize, subSize, 0, 0, 256, 256);
+      }
+
+      function parentCoords(x, y, targetZoom, srcZoom) {
+        var dz = targetZoom - srcZoom;
+        var factor = Math.pow(2, dz);
+        return {
+          px: Math.floor(x / factor),
+          py: Math.floor(y / factor),
+        };
+      }
+
+      function noteObservedZoom(targetZoom, srcZoom) {
+        if (!map || Number(map.getZoom()) !== targetZoom) return;
+        if (observedNativeZoom === null || srcZoom > observedNativeZoom) {
+          observedNativeZoom = srcZoom;
+          scheduleWaybackEmit();
+        }
+      }
+
+      return {
+        tileSize: new google.maps.Size(256, 256),
+        minZoom: 0,
+        maxZoom: typeof MAX_SHARED_IMAGERY_ZOOM === "number" ? MAX_SHARED_IMAGERY_ZOOM : 23,
+        name: "Esri Wayback",
+        alt: layer && layer.title ? layer.title : "Esri Wayback",
+        getTile: function (coord, zoom, ownerDocument) {
+          var div = ownerDocument.createElement("div");
+          div.style.width = "256px";
+          div.style.height = "256px";
+          div.style.overflow = "hidden";
+          div.style.position = "relative";
+          div.style.pointerEvents = "none";
+
+          var scale = Math.pow(2, zoom);
+          if (zoom < 0 || coord.y < 0 || coord.y >= scale) {
+            return div;
+          }
+
+          var x = ((coord.x % scale) + scale) % scale;
+          var y = coord.y;
+
+          var canvas = ownerDocument.createElement("canvas");
+          canvas.width = 256;
+          canvas.height = 256;
+          canvas.style.width = "256px";
+          canvas.style.height = "256px";
+          canvas.style.display = "block";
+          div.appendChild(canvas);
+
+          var ctx = canvas.getContext("2d");
+          if (!ctx) return div;
+
+          div.__waybackCancelled = false;
+
+          var startZoom = Math.min(zoom, MAX_WAYBACK_PROBE_ZOOM);
+          var minFallback = Math.max(0, startZoom - 6);
+
+          // Draw best cached ancestor synchronously so zoom transitions never flash blank.
+          var cachedZoom = -1;
+          for (var cz = startZoom; cz >= minFallback; cz--) {
+            var cp = parentCoords(x, y, zoom, cz);
+            var cKey = cz + "/" + cp.px + "/" + cp.py;
+            if (loadedImages.has(cKey)) {
+              drawSubTile(ctx, loadedImages.get(cKey), zoom, cz, x, y, cp.px, cp.py);
+              cachedZoom = cz;
+              noteObservedZoom(zoom, cz);
+              break;
+            }
+          }
+
+          if (cachedZoom === startZoom) {
+            return div;
+          }
+
+          // Probe from highest likely zoom down until a native tile loads (stop at cachedZoom if lower).
+          (function probe(tryZ) {
+            if (div.__waybackCancelled || tryZ < minFallback || tryZ <= cachedZoom) return;
+            var p = parentCoords(x, y, zoom, tryZ);
+            loadImage(tryZ, p.px, p.py).then(function (img) {
+              if (div.__waybackCancelled) return;
+              if (img) {
+                drawSubTile(ctx, img, zoom, tryZ, x, y, p.px, p.py);
+                noteObservedZoom(zoom, tryZ);
+                return;
+              }
+              probe(tryZ - 1);
+            });
+          })(startZoom);
+
+          return div;
+        },
+        releaseTile: function (tile) {
+          if (tile) tile.__waybackCancelled = true;
+        },
+      };
+    };
+  }
+
   /* --- Google Earth-style Wayback snapshot, event bridge, and timeline helpers --- */
   function buildWaybackState() {
     var layers = Array.isArray(waybackLayers)
@@ -637,12 +834,22 @@
     var statusEl = document.getElementById("waybackStatus");
     var statusText = statusEl ? (statusEl.textContent || "").trim() : "";
     var lower = statusText.toLowerCase();
+    var currentMapZoom = map && typeof map.getZoom === "function" ? Number(map.getZoom()) : null;
+    var center = map && typeof map.getCenter === "function" ? map.getCenter() : null;
+    var latRad = (center ? center.lat() : 20.59) * (Math.PI / 180);
+    var mpp = currentMapZoom !== null
+      ? Number(((156543.03392 * Math.cos(latRad)) / Math.pow(2, currentMapZoom)).toFixed(2))
+      : null;
+    var selectedIdx = typeof waybackSelectedIndex === "number" ? waybackSelectedIndex : -1;
     return {
       layers: layers,
-      selectedIndex: typeof waybackSelectedIndex === "number" ? waybackSelectedIndex : -1,
+      selectedIndex: selectedIdx,
       statusText: statusText,
       loading: lower.indexOf("loading") !== -1,
       error: lower.indexOf("could not be loaded") !== -1 || lower.indexOf("no yearly") !== -1,
+      mapZoom: currentMapZoom,
+      nativeZoom: selectedIdx >= 0 ? observedNativeZoom : null,
+      metersPerPx: mpp,
     };
   }
 

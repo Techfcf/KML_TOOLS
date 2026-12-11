@@ -8,6 +8,9 @@ const EMPTY_WAYBACK: WaybackState = {
   statusText: "Loading available Esri Wayback imagery...",
   loading: true,
   error: false,
+  mapZoom: null,
+  nativeZoom: null,
+  metersPerPx: null,
 };
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -49,7 +52,7 @@ export function HistoricalImagery() {
     return () => window.removeEventListener("gis:wayback", onWayback);
   }, []);
 
-  const { layers, selectedIndex, statusText, loading, error } = wayback;
+  const { layers, selectedIndex, statusText, loading, error, mapZoom, nativeZoom, metersPerPx } = wayback;
   const totalHistorical = layers.length;
   const liveStop = totalHistorical; // Rightmost stop on the scale = Current Google Satellite
   const committedStop = selectedIndex >= 0 && selectedIndex < totalHistorical ? selectedIndex : liveStop;
@@ -63,6 +66,14 @@ export function HistoricalImagery() {
   const pct = liveStop > 0 ? (displayStop / liveStop) * 100 : 100;
   const firstYear = totalHistorical > 0 ? layers[0].year : null;
   const lastYear = totalHistorical > 0 ? layers[totalHistorical - 1].year : null;
+  const isOverzoomed = isHistoricalActive && mapZoom !== null && nativeZoom !== null && mapZoom > nativeZoom;
+
+  function formatScaleText(mpp: number | null): string {
+    if (mpp === null || !Number.isFinite(mpp)) return "";
+    if (mpp >= 1000) return `${(mpp / 1000).toFixed(1)} km/px`;
+    if (mpp >= 10) return `${Math.round(mpp)} m/px`;
+    return `${mpp.toFixed(2)} m/px`;
+  }
 
   function commitStop(stop: number) {
     setPreviewStop(null);
@@ -135,10 +146,31 @@ export function HistoricalImagery() {
                 {previewStop !== null
                   ? "Release slider to load this year"
                   : isHistoricalActive
-                    ? "Esri Wayback overlay active over Google Satellite"
+                    ? isOverzoomed
+                      ? `Auto-adjusted from native z${nativeZoom} to zoom z${mapZoom}`
+                      : "Esri Wayback overlay active over Google Satellite"
                     : "Showing current Google Satellite imagery"}
               </small>
             </div>
+            {mapZoom !== null && (
+              <div
+                className={`ge-zoom-pill${isOverzoomed ? " scaled" : ""}`}
+                title={
+                  isOverzoomed
+                    ? `Historical tile upscaled automatically from native zoom ${nativeZoom} so it stays visible at zoom ${mapZoom}`
+                    : `Current map zoom level ${mapZoom}`
+                }
+              >
+                <b>Zoom {mapZoom}</b>
+                <small>
+                  {isOverzoomed
+                    ? `Auto z${nativeZoom}\u2192z${mapZoom}`
+                    : nativeZoom !== null
+                      ? `Native z${nativeZoom}`
+                      : formatScaleText(metersPerPx)}
+                </small>
+              </div>
+            )}
           </div>
         </div>
 

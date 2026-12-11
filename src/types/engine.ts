@@ -67,4 +67,7 @@ export interface WaybackState {
   statusText: string;
   loading: boolean;
   error: boolean;
+  mapZoom: number | null;
+  nativeZoom: number | null;
+  metersPerPx: number | null;
 }
