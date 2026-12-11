@@ -51,3 +51,20 @@ export interface LiveSnapshot {
   drawing: { mode: string; coordinates: [number, number][]; areaSqM: number; lengthM: number } | null;
   totalAreaSqM: number;
 }
+
+export interface WaybackLayerInfo {
+  index: number;
+  year: number;
+  month: number;
+  day: number;
+  title: string;
+  identifier: string;
+}
+
+export interface WaybackState {
+  layers: WaybackLayerInfo[];
+  selectedIndex: number;
+  statusText: string;
+  loading: boolean;
+  error: boolean;
+}

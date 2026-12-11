@@ -619,4 +619,96 @@
     }
     return res;
   };
+
+  /* --- Google Earth-style Wayback snapshot, event bridge, and timeline helpers --- */
+  function buildWaybackState() {
+    var layers = Array.isArray(waybackLayers)
+      ? waybackLayers.map(function (l, i) {
+          return {
+            index: i,
+            year: Number(l.year) || 0,
+            month: Number(l.month) || 0,
+            day: Number(l.day) || 0,
+            title: String(l.title || l.year || ""),
+            identifier: String(l.identifier || ""),
+          };
+        })
+      : [];
+    var statusEl = document.getElementById("waybackStatus");
+    var statusText = statusEl ? (statusEl.textContent || "").trim() : "";
+    var lower = statusText.toLowerCase();
+    return {
+      layers: layers,
+      selectedIndex: typeof waybackSelectedIndex === "number" ? waybackSelectedIndex : -1,
+      statusText: statusText,
+      loading: lower.indexOf("loading") !== -1,
+      error: lower.indexOf("could not be loaded") !== -1 || lower.indexOf("no yearly") !== -1,
+    };
+  }
+
+  function emitWaybackState() {
+    var detail = buildWaybackState();
+    window.__gisWaybackState = detail;
+    window.dispatchEvent(new CustomEvent("gis:wayback", { detail: detail }));
+  }
+
+  var origUpdateWaybackControls = typeof updateWaybackControls === "function" ? updateWaybackControls : null;
+  if (origUpdateWaybackControls) {
+    updateWaybackControls = function () {
+      var res = origUpdateWaybackControls.apply(this, arguments);
+      emitWaybackState();
+      return res;
+    };
+  }
+
+  var origLoadEsriWayback = typeof loadEsriWayback === "function" ? loadEsriWayback : null;
+  if (origLoadEsriWayback) {
+    loadEsriWayback = function () {
+      var res = origLoadEsriWayback.apply(this, arguments);
+      emitWaybackState();
+      var statusEl = document.getElementById("waybackStatus");
+      if (statusEl && statusEl.dataset.waybackObserved !== "1" && typeof MutationObserver === "function") {
+        statusEl.dataset.waybackObserved = "1";
+        new MutationObserver(function () {
+          emitWaybackState();
+        }).observe(statusEl, { childList: true, characterData: true, subtree: true });
+      }
+      return res;
+    };
+  }
+
+  window.gisWaybackSnapshot = function () {
+    return buildWaybackState();
+  };
+
+  window.gisSelectWayback = function (index) {
+    var idx = Number(index);
+    if (!Array.isArray(waybackLayers) || !waybackLayers.length) return;
+    if (!Number.isInteger(idx) || idx < 0 || idx >= waybackLayers.length) {
+      if (typeof clearWaybackImagery === "function") clearWaybackImagery();
+      return;
+    }
+    if (typeof selectWaybackIndex === "function") selectWaybackIndex(idx);
+  };
+
+  window.gisStepWayback = function (direction) {
+    if (!Array.isArray(waybackLayers) || !waybackLayers.length) return;
+    var dir = Number(direction) >= 0 ? 1 : -1;
+    var cur = typeof waybackSelectedIndex === "number" ? waybackSelectedIndex : -1;
+    if (cur < 0) {
+      // From Live satellite: Older steps to newest historical year; Newer stays on Live.
+      if (dir < 0 && typeof selectWaybackIndex === "function") {
+        selectWaybackIndex(waybackLayers.length - 1);
+      }
+      return;
+    }
+    var next = cur + dir;
+    if (next < 0) next = 0;
+    if (next >= waybackLayers.length) {
+      // Stepping newer past the latest Wayback release returns to Live Google Satellite.
+      if (typeof clearWaybackImagery === "function") clearWaybackImagery();
+      return;
+    }
+    if (typeof selectWaybackIndex === "function") selectWaybackIndex(next);
+  };
 })();

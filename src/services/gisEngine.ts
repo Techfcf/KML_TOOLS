@@ -1,4 +1,4 @@
-import type { ApprovalStatus, EngineCommand, EngineState } from "../types/engine";
+import type { ApprovalStatus, EngineCommand, EngineState, WaybackState } from "../types/engine";
 
 type EngineFn = (...args: unknown[]) => unknown;
 
@@ -57,6 +57,25 @@ export function setParcelsVisible(indices: number[], visible: boolean): boolean 
   }).gisSetParcelsVisible;
   if (typeof fn !== "function") return false;
   return fn(indices, visible);
+}
+
+export function getWaybackSnapshot(): WaybackState | null {
+  const win = window as unknown as {
+    gisWaybackSnapshot?: () => WaybackState;
+    __gisWaybackState?: WaybackState;
+  };
+  if (typeof win.gisWaybackSnapshot === "function") return win.gisWaybackSnapshot();
+  return win.__gisWaybackState ?? null;
+}
+
+export function selectWaybackLayer(index: number): void {
+  const fn = (window as unknown as { gisSelectWayback?: (idx: number) => void }).gisSelectWayback;
+  if (typeof fn === "function") fn(index);
+}
+
+export function stepWaybackLayer(direction: -1 | 1): void {
+  const fn = (window as unknown as { gisStepWayback?: (dir: number) => void }).gisStepWayback;
+  if (typeof fn === "function") fn(direction);
 }
 
 const byId = (id: string) => document.getElementById(id);
