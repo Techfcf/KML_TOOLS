@@ -28,8 +28,6 @@ export function Header({
       <div className="utility-bar">
         <span>{APP.department}</span>
         <span className="utility-links">
-          <button type="button" onClick={onHelp}>Help</button>
-          <span aria-hidden>|</span>
           <span>Version {APP.version}</span>
         </span>
       </div>
