@@ -12,7 +12,7 @@ interface Props {
   onLogout: () => void;
 }
 
-/** Two-tier portal header: thin department strip + main title bar with project & user session. */
+/** Portal header with branding, active project selector, and user session actions. */
 export function Header({
   onHelp,
   onHistory,
@@ -25,12 +25,6 @@ export function Header({
 }: Props) {
   return (
     <header className="site-header">
-      <div className="utility-bar">
-        <span>{APP.department}</span>
-        <span className="utility-links">
-          <span>Version {APP.version}</span>
-        </span>
-      </div>
       <div className="brand-bar">
         <div className="brand">
           <svg className="brand-logo" viewBox="0 0 40 40" aria-hidden>
