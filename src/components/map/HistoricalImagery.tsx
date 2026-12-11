@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { getWaybackSnapshot, selectWaybackLayer, stepWaybackLayer } from "../../services/gisEngine";
 import type { WaybackLayerInfo, WaybackState } from "../../types/engine";
 
@@ -28,6 +28,8 @@ export function HistoricalImagery() {
   const [open, setOpen] = useState(false);
   const [wayback, setWayback] = useState<WaybackState>(() => getWaybackSnapshot() ?? EMPTY_WAYBACK);
   const [previewStop, setPreviewStop] = useState<number | null>(null);
+  const draggingRef = useRef(false);
+  const scaleRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const sync = () => {
@@ -54,7 +56,7 @@ export function HistoricalImagery() {
 
   const { layers, selectedIndex, statusText, loading, error, mapZoom, nativeZoom, metersPerPx } = wayback;
   const totalHistorical = layers.length;
-  const liveStop = totalHistorical; // Rightmost stop on the scale = Current Google Satellite
+  const liveStop = totalHistorical; // Topmost stop on vertical scale = Current Google Satellite
   const committedStop = selectedIndex >= 0 && selectedIndex < totalHistorical ? selectedIndex : liveStop;
   const displayStop = previewStop !== null ? previewStop : committedStop;
 
@@ -63,9 +65,8 @@ export function HistoricalImagery() {
   const isHistoricalActive = selectedIndex >= 0 && selectedIndex < totalHistorical;
   const isPreviewHistorical = displayStop >= 0 && displayStop < totalHistorical;
 
-  const pct = liveStop > 0 ? (displayStop / liveStop) * 100 : 100;
-  const firstYear = totalHistorical > 0 ? layers[0].year : null;
-  const lastYear = totalHistorical > 0 ? layers[totalHistorical - 1].year : null;
+  // Vertical position: top (0%) = Live (newest), bottom (100%) = layers[0] (oldest)
+  const topPct = liveStop > 0 ? ((liveStop - displayStop) / liveStop) * 100 : 0;
   const isOverzoomed = isHistoricalActive && mapZoom !== null && nativeZoom !== null && mapZoom > nativeZoom;
 
   function formatScaleText(mpp: number | null): string {
@@ -85,8 +86,58 @@ export function HistoricalImagery() {
     }
   }
 
+  function stopFromClientY(clientY: number): number {
+    const el = scaleRef.current;
+    if (!el || liveStop <= 0) return committedStop;
+    const rect = el.getBoundingClientRect();
+    const ratio = rect.height > 0 ? Math.max(0, Math.min(1, (clientY - rect.top) / rect.height)) : 0;
+    return Math.round((1 - ratio) * liveStop);
+  }
+
+  function handleTrackPointerDown(e: PointerEvent<HTMLDivElement>) {
+    if (loading || totalHistorical === 0) return;
+    e.preventDefault();
+    draggingRef.current = true;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setPreviewStop(stopFromClientY(e.clientY));
+  }
+
+  function handleTrackPointerMove(e: PointerEvent<HTMLDivElement>) {
+    if (!draggingRef.current) return;
+    setPreviewStop(stopFromClientY(e.clientY));
+  }
+
+  function handleTrackPointerUp(e: PointerEvent<HTMLDivElement>) {
+    if (!draggingRef.current) return;
+    draggingRef.current = false;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    commitStop(stopFromClientY(e.clientY));
+  }
+
+  function handleScaleKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    if (loading || totalHistorical === 0) return;
+    if (e.key === "ArrowUp" || e.key === "ArrowRight") {
+      e.preventDefault();
+      commitStop(Math.min(liveStop, displayStop + 1));
+    } else if (e.key === "ArrowDown" || e.key === "ArrowLeft") {
+      e.preventDefault();
+      commitStop(Math.max(0, displayStop - 1));
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      commitStop(liveStop);
+    } else if (e.key === "End") {
+      e.preventDefault();
+      commitStop(0);
+    }
+  }
+
+  // Vertical order: Live at top, then newest year down to oldest year at bottom
+  const descendingLayers = [...layers].reverse();
+
   return (
-    <div className="map-float top-right">
+    <div className="map-float top-left">
       <button
         type="button"
         className={`float-btn ge-toggle-btn${isHistoricalActive ? " active" : ""}`}
@@ -99,170 +150,171 @@ export function HistoricalImagery() {
         {isHistoricalActive && committedLayer && (
           <span className="ge-active-pill">{committedLayer.year}</span>
         )}
+        {mapZoom !== null && <span className="ge-btn-zoom">z{mapZoom}</span>}
       </button>
 
       {/* Hidden engine compatibility element so legacy-engine.js status updates fire cleanly */}
       <span id="waybackStatus" hidden />
 
-      <div id="waybackPopup" className="float-panel ge-timeline-panel" hidden={!open}>
+      <div id="waybackPopup" className="float-panel ge-timeline-panel ge-vertical-panel" hidden={!open}>
         <div className="ge-panel-head">
           <div className="ge-panel-title">
             <span className="ge-clock-badge" aria-hidden>🕒</span>
             <div>
               <b>Historical Imagery</b>
-              <small>Esri Wayback Archive &bull; Google Earth Timeline</small>
+              <small>Esri Wayback &bull; Vertical Scale</small>
             </div>
           </div>
-          <div className="ge-panel-actions">
+          <button
+            type="button"
+            className="icon-btn ge-close-btn"
+            aria-label="Close historical imagery"
+            onClick={() => setOpen(false)}
+          >
+            &times;
+          </button>
+        </div>
+
+        <div className="ge-readout-row">
+          <div className="ge-date-readout ge-v-readout">
+            <div className="ge-v-readout-top">
+              <span className={`ge-year-badge${isPreviewHistorical ? " historical" : " live"}`}>
+                {activeLayer ? activeLayer.year : "LIVE"}
+              </span>
+              {mapZoom !== null && (
+                <span
+                  className={`ge-zoom-pill ge-v-zoom${isOverzoomed ? " scaled" : ""}`}
+                  title={
+                    isOverzoomed
+                      ? `Historical tile upscaled automatically from native zoom ${nativeZoom} so it stays visible at zoom ${mapZoom}`
+                      : `Current map zoom level ${mapZoom}`
+                  }
+                >
+                  <b>Zoom {mapZoom}</b>
+                  <small>
+                    {isOverzoomed
+                      ? `Auto z${nativeZoom}\u2192z${mapZoom}`
+                      : nativeZoom !== null
+                        ? `Native z${nativeZoom}`
+                        : formatScaleText(metersPerPx)}
+                  </small>
+                </span>
+              )}
+            </div>
+            <div className="ge-date-meta">
+              <b>{formatLayerDate(activeLayer)}</b>
+              <small>
+                {previewStop !== null
+                  ? "Release to load year"
+                  : isHistoricalActive
+                    ? isOverzoomed
+                      ? `Auto-scaled from z${nativeZoom}`
+                      : "Overlay active over Satellite"
+                    : "Current Google Satellite"}
+              </small>
+            </div>
+          </div>
+        </div>
+
+        <div className="ge-v-body">
+          <div className="ge-v-step-bar">
+            <button
+              type="button"
+              className="ge-v-step-btn"
+              onClick={() => stepWaybackLayer(1)}
+              disabled={loading || totalHistorical === 0 || !isHistoricalActive}
+              title="Newer imagery (up towards Live)"
+            >
+              &#9650; Newer
+            </button>
             <button
               type="button"
               className={`ge-live-btn${!isHistoricalActive ? " is-live" : ""}`}
               onClick={() => selectWaybackLayer(-1)}
               disabled={!isHistoricalActive}
-              title="Return to current Google Satellite imagery"
+              title="Reset to Current Google Satellite"
             >
               <span className="ge-live-dot" aria-hidden />
               Live
             </button>
-            <button
-              type="button"
-              className="icon-btn ge-close-btn"
-              aria-label="Close historical imagery"
-              onClick={() => setOpen(false)}
-            >
-              &times;
-            </button>
           </div>
-        </div>
 
-        <div className="ge-readout-row">
-          <div className="ge-date-readout">
-            <span className={`ge-year-badge${isPreviewHistorical ? " historical" : " live"}`}>
-              {activeLayer ? activeLayer.year : "LIVE"}
-            </span>
-            <div className="ge-date-meta">
-              <b>{formatLayerDate(activeLayer)}</b>
-              <small>
-                {previewStop !== null
-                  ? "Release slider to load this year"
-                  : isHistoricalActive
-                    ? isOverzoomed
-                      ? `Auto-adjusted from native z${nativeZoom} to zoom z${mapZoom}`
-                      : "Esri Wayback overlay active over Google Satellite"
-                    : "Showing current Google Satellite imagery"}
-              </small>
-            </div>
-            {mapZoom !== null && (
-              <div
-                className={`ge-zoom-pill${isOverzoomed ? " scaled" : ""}`}
-                title={
-                  isOverzoomed
-                    ? `Historical tile upscaled automatically from native zoom ${nativeZoom} so it stays visible at zoom ${mapZoom}`
-                    : `Current map zoom level ${mapZoom}`
-                }
-              >
-                <b>Zoom {mapZoom}</b>
-                <small>
-                  {isOverzoomed
-                    ? `Auto z${nativeZoom}\u2192z${mapZoom}`
-                    : nativeZoom !== null
-                      ? `Native z${nativeZoom}`
-                      : formatScaleText(metersPerPx)}
-                </small>
+          {totalHistorical > 0 ? (
+            <div className="ge-v-scale-scroll">
+              <div className="ge-v-ruler">
+                <div
+                  ref={scaleRef}
+                  className="ge-v-track-area"
+                  role="slider"
+                  tabIndex={0}
+                  aria-label="Vertical historical imagery year scale"
+                  aria-orientation="vertical"
+                  aria-valuemin={0}
+                  aria-valuemax={liveStop}
+                  aria-valuenow={displayStop}
+                  aria-valuetext={activeLayer ? String(activeLayer.year) : "Live"}
+                  onPointerDown={handleTrackPointerDown}
+                  onPointerMove={handleTrackPointerMove}
+                  onPointerUp={handleTrackPointerUp}
+                  onPointerCancel={handleTrackPointerUp}
+                  onKeyDown={handleScaleKeyDown}
+                >
+                  <div className="ge-v-rail">
+                    <div
+                      className="ge-v-rail-fill"
+                      style={{ height: `${100 - topPct}%`, top: `${topPct}%` }}
+                    />
+                  </div>
+                  <div className="ge-v-thumb" style={{ top: `${topPct}%` }} />
+                </div>
+
+                <div className="ge-v-stops" role="list">
+                  <button
+                    type="button"
+                    role="listitem"
+                    className={`ge-v-stop live-stop${displayStop === liveStop ? " active" : ""}`}
+                    onClick={() => commitStop(liveStop)}
+                    title="Current Google Satellite imagery"
+                  >
+                    <span className="ge-v-tick" aria-hidden />
+                    <span className="ge-v-year">Live</span>
+                    <span className="ge-v-tag">Now</span>
+                  </button>
+
+                  {descendingLayers.map((layer) => {
+                    const isCurrent = displayStop === layer.index;
+                    return (
+                      <button
+                        key={layer.identifier || layer.index}
+                        type="button"
+                        role="listitem"
+                        className={`ge-v-stop${isCurrent ? " active" : ""}`}
+                        onClick={() => commitStop(layer.index)}
+                        title={`${formatLayerDate(layer)} — Click to load ${layer.year}`}
+                      >
+                        <span className="ge-v-tick" aria-hidden />
+                        <span className="ge-v-year">{layer.year}</span>
+                        {isCurrent && <span className="ge-v-tag">Selected</span>}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            )}
-          </div>
-        </div>
+            </div>
+          ) : (
+            <div className="ge-scale-empty">
+              {loading ? "Loading yearly timeline…" : "Timeline unavailable"}
+            </div>
+          )}
 
-        <div className="ge-ruler-wrap" aria-label="Historical imagery year scale">
           <button
             type="button"
-            className="ge-step-btn"
+            className="ge-v-step-btn"
             onClick={() => stepWaybackLayer(-1)}
             disabled={loading || totalHistorical === 0 || (isHistoricalActive && selectedIndex <= 0)}
-            title="Older imagery year"
-            aria-label="Older imagery year"
+            title="Older imagery (down in time)"
           >
-            &#9664;
-          </button>
-
-          <div className="ge-scale-box">
-            <div className="ge-thumb-callout-track">
-              <div className="ge-thumb-callout" style={{ left: `${pct}%` }}>
-                {activeLayer ? activeLayer.year : "Live"}
-              </div>
-            </div>
-
-            <div className="ge-slider-track-wrap">
-              <div className="ge-track-bg">
-                <div className="ge-track-fill" style={{ width: `${pct}%` }} />
-              </div>
-              <input
-                type="range"
-                className="ge-range"
-                min={0}
-                max={Math.max(0, liveStop)}
-                step={1}
-                value={displayStop}
-                disabled={loading || totalHistorical === 0}
-                aria-label="Select historical imagery year"
-                onChange={(e) => setPreviewStop(Number(e.currentTarget.value))}
-                onPointerUp={(e) => commitStop(Number(e.currentTarget.value))}
-                onKeyUp={(e) => commitStop(Number(e.currentTarget.value))}
-                onBlur={() => {
-                  if (previewStop !== null) commitStop(previewStop);
-                }}
-              />
-            </div>
-
-            {totalHistorical > 0 ? (
-              <div className="ge-ticks-row" role="list">
-                {layers.map((layer) => {
-                  const tickPct = (layer.index / liveStop) * 100;
-                  const isCurrent = displayStop === layer.index;
-                  return (
-                    <button
-                      key={layer.identifier || layer.index}
-                      type="button"
-                      role="listitem"
-                      className={`ge-tick${isCurrent ? " active" : ""}${layer.index % 2 === 1 ? " odd" : ""}`}
-                      style={{ left: `${tickPct}%` }}
-                      onClick={() => commitStop(layer.index)}
-                      title={`${formatLayerDate(layer)} — Click to view ${layer.year}`}
-                    >
-                      <span className="ge-tick-mark" aria-hidden />
-                      <span className="ge-tick-label">{layer.year}</span>
-                    </button>
-                  );
-                })}
-                <button
-                  type="button"
-                  role="listitem"
-                  className={`ge-tick live-tick${displayStop === liveStop ? " active" : ""}`}
-                  style={{ left: "100%" }}
-                  onClick={() => commitStop(liveStop)}
-                  title="Current Google Satellite imagery"
-                >
-                  <span className="ge-tick-mark" aria-hidden />
-                  <span className="ge-tick-label">Live</span>
-                </button>
-              </div>
-            ) : (
-              <div className="ge-scale-empty">
-                {loading ? "Loading yearly timeline…" : "Timeline unavailable"}
-              </div>
-            )}
-          </div>
-
-          <button
-            type="button"
-            className="ge-step-btn"
-            onClick={() => stepWaybackLayer(1)}
-            disabled={loading || totalHistorical === 0 || !isHistoricalActive}
-            title="Newer imagery year"
-            aria-label="Newer imagery year"
-          >
-            &#9654;
+            &#9660; Older
           </button>
         </div>
 
@@ -270,11 +322,9 @@ export function HistoricalImagery() {
           {error ? (
             <span>{statusText}</span>
           ) : loading ? (
-            <span>Loading available Esri Wayback imagery…</span>
+            <span>Loading Esri Wayback…</span>
           ) : (
-            <span>
-              {totalHistorical} yearly releases ({firstYear}&ndash;{lastYear}) &bull; Click any year or drag scale
-            </span>
+            <span>{totalHistorical} years &bull; Drag track or click year</span>
           )}
         </div>
       </div>
